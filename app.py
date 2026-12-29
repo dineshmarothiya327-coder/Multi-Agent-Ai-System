@@ -1,6 +1,7 @@
 import streamlit as st
 import time
 from agents import build_reader_agent, build_search_agent, writer_chain, critic_chain
+from langchain_openai.chat_models.base import OpenAIRateLimitError
 
 # ── Page config ──────────────────────────────────────────────────────────────
 st.set_page_config(
@@ -311,6 +312,19 @@ def step_card(num: str, title: str, state: str, desc: str = ""):
     """, unsafe_allow_html=True)
 
 
+def invoke_model(call, **kwargs):
+    try:
+        return call(**kwargs)
+    except OpenAIRateLimitError:
+        st.session_state.running = False
+        st.session_state.done = False
+        st.error(
+            "OpenAI quota or rate limit reached. Add billing credits or use a "
+            "valid API key with available quota, then run the pipeline again."
+        )
+        st.stop()
+
+
 # ── Session state init ────────────────────────────────────────────────────────
 for key in ("results", "running", "done"):
     if key not in st.session_state:
@@ -411,9 +425,10 @@ if st.session_state.running and not st.session_state.done:
     # ── Step 1: Search ──
     with st.spinner("🔍  Search Agent is working…"):
         search_agent = build_search_agent()
-        sr = search_agent.invoke({
-            "messages": [("user", f"Find recent, reliable and detailed information about: {topic_val}")]
-        })
+        sr = invoke_model(
+            search_agent.invoke,
+            messages=[("user", f"Find recent, reliable and detailed information about: {topic_val}")],
+        )
         results["search"] = sr["messages"][-1].content
         st.session_state.results = dict(results)
     st.rerun() if False else None   # keep inline for now
@@ -421,13 +436,14 @@ if st.session_state.running and not st.session_state.done:
     # ── Step 2: Reader ──
     with st.spinner("📄  Reader Agent is scraping top resources…"):
         reader_agent = build_reader_agent()
-        rr = reader_agent.invoke({
-            "messages": [("user",
+        rr = invoke_model(
+            reader_agent.invoke,
+            messages=[("user",
                 f"Based on the following search results about '{topic_val}', "
                 f"pick the most relevant URL and scrape it for deeper content.\n\n"
                 f"Search Results:\n{results['search'][:800]}"
-            )]
-        })
+            )],
+        )
         results["reader"] = rr["messages"][-1].content
         st.session_state.results = dict(results)
 
@@ -437,17 +453,19 @@ if st.session_state.running and not st.session_state.done:
             f"SEARCH RESULTS:\n{results['search']}\n\n"
             f"DETAILED SCRAPED CONTENT:\n{results['reader']}"
         )
-        results["writer"] = writer_chain.invoke({
-            "topic": topic_val,
-            "research": research_combined
-        })
+        results["writer"] = invoke_model(
+            writer_chain.invoke,
+            topic=topic_val,
+            research=research_combined,
+        )
         st.session_state.results = dict(results)
 
     # ── Step 4: Critic ──
     with st.spinner("🧐  Critic is reviewing the report…"):
-        results["critic"] = critic_chain.invoke({
-            "report": results["writer"]
-        })
+        results["critic"] = invoke_model(
+            critic_chain.invoke,
+            report=results["writer"],
+        )
         st.session_state.results = dict(results)
 
     st.session_state.running = False
