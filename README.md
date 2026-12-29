@@ -150,6 +150,3 @@ The Tavily client is initialized in `tools.py` using `TAVILY_API_KEY`.
 - The project has no automated test suite or deployment configuration.
 - Streamlit is used by `app.py` but is not currently included in `requirements.txt`, so it is installed separately above.
 
-## License
-
-Add a license for the project before publishing or distributing it.
