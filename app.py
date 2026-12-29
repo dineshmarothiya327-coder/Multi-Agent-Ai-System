@@ -312,9 +312,9 @@ def step_card(num: str, title: str, state: str, desc: str = ""):
     """, unsafe_allow_html=True)
 
 
-def invoke_model(call, **kwargs):
+def invoke_model(call, input_data):
     try:
-        return call(**kwargs)
+        return call(input_data)
     except OpenAIRateLimitError:
         st.session_state.running = False
         st.session_state.done = False
@@ -427,7 +427,11 @@ if st.session_state.running and not st.session_state.done:
         search_agent = build_search_agent()
         sr = invoke_model(
             search_agent.invoke,
-            messages=[("user", f"Find recent, reliable and detailed information about: {topic_val}")],
+            {
+                "messages": [
+                    ("user", f"Find recent, reliable and detailed information about: {topic_val}")
+                ]
+            },
         )
         results["search"] = sr["messages"][-1].content
         st.session_state.results = dict(results)
@@ -438,11 +442,15 @@ if st.session_state.running and not st.session_state.done:
         reader_agent = build_reader_agent()
         rr = invoke_model(
             reader_agent.invoke,
-            messages=[("user",
-                f"Based on the following search results about '{topic_val}', "
-                f"pick the most relevant URL and scrape it for deeper content.\n\n"
-                f"Search Results:\n{results['search'][:800]}"
-            )],
+            {
+                "messages": [
+                    ("user",
+                     f"Based on the following search results about '{topic_val}', "
+                     f"pick the most relevant URL and scrape it for deeper content.\n\n"
+                     f"Search Results:\n{results['search'][:800]}"
+                    )
+                ]
+            },
         )
         results["reader"] = rr["messages"][-1].content
         st.session_state.results = dict(results)
@@ -455,8 +463,10 @@ if st.session_state.running and not st.session_state.done:
         )
         results["writer"] = invoke_model(
             writer_chain.invoke,
-            topic=topic_val,
-            research=research_combined,
+            {
+                "topic": topic_val,
+                "research": research_combined,
+            },
         )
         st.session_state.results = dict(results)
 
@@ -464,7 +474,7 @@ if st.session_state.running and not st.session_state.done:
     with st.spinner("🧐  Critic is reviewing the report…"):
         results["critic"] = invoke_model(
             critic_chain.invoke,
-            report=results["writer"],
+            {"report": results["writer"]},
         )
         st.session_state.results = dict(results)
 
